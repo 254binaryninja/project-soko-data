@@ -1,5 +1,7 @@
 package com.projectsokodata.javaapi.service;
 
+import org.springframework.data.domain.Range;
+import org.springframework.data.redis.connection.Limit;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.connection.stream.*;
 import org.springframework.stereotype.Service;
@@ -15,26 +17,27 @@ import java.util.*;
 public class RedisService {
     private final RedisTemplate<String, Object> redisTemplate;
 
-    /** Reads latest N entries from the stream */
+    /** Reads the latest N entries from the stream, oldest first */
     public List<MapRecord<String, Object, Object>> readLatest(String streamKey, int count) {
         try {
             log.debug("Reading latest {} entries from stream: {}", count, streamKey);
             
-            // Use ReadOffset.from("0") to read from beginning, then take last N
-            StreamReadOptions options = StreamReadOptions.empty().count(count);
-            StreamOffset<String> offset = StreamOffset.create(streamKey, ReadOffset.from("0"));
-            
-            List<MapRecord<String, Object, Object>> allRecords = read(streamKey, options, offset);
-            
-            log.debug("Read {} total records from stream {}", allRecords.size(), streamKey);
-            
-            // If we have more records than requested, take the last N
-            if (allRecords.size() > count) {
-                int startIndex = allRecords.size() - count;
-                return allRecords.subList(startIndex, allRecords.size());
+            if (count <= 0) {
+                return Collections.emptyList();
             }
-            
-            return allRecords;
+
+            // Read backwards from the end. Reading forwards from "0" with a COUNT
+            // returns the oldest N entries, not the latest.
+            List<MapRecord<String, Object, Object>> newestFirst = redisTemplate.<Object, Object>opsForStream()
+                    .reverseRange(streamKey, Range.unbounded(), Limit.limit().count(count));
+            if (newestFirst == null) {
+                return Collections.emptyList();
+            }
+
+            List<MapRecord<String, Object, Object>> records = new ArrayList<>(newestFirst);
+            Collections.reverse(records);
+            log.debug("Read {} records from the end of stream {}", records.size(), streamKey);
+            return records;
         } catch (Exception e) {
             log.error("Error reading latest from stream {}: {}", streamKey, e.getMessage());
             return Collections.emptyList();
@@ -81,11 +84,15 @@ public class RedisService {
         }
     }
 
-    /** Blocking read — awaits new messages after last ID */
-    public List<MapRecord<String, Object, Object>> readBlocking(String streamKey, Duration timeout) {
+    /**
+     * Blocking read: returns messages after lastId, waiting up to timeout for one.
+     * Pass the ID of the last message handled, so that messages which arrive
+     * between two calls are not missed.
+     */
+    public List<MapRecord<String, Object, Object>> readBlocking(String streamKey, String lastId, Duration timeout) {
         try {
             StreamReadOptions options = StreamReadOptions.empty().block(timeout);
-            StreamOffset<String> offset = StreamOffset.create(streamKey, ReadOffset.latest());
+            StreamOffset<String> offset = StreamOffset.create(streamKey, ReadOffset.from(lastId));
             return read(streamKey, options, offset);
         } catch (Exception e) {
             log.error("Error in blocking read from stream {}: {}", streamKey, e.getMessage());
