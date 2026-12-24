@@ -10,6 +10,8 @@ FETCH_INTERVAL_MAX = 15     # maximum seconds between fetches
 # Redis settings
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 STREAM_NAME = "nse:realtime"
+# Hash of ticker -> last published price, so change detection survives restarts
+LAST_PRICES_KEY = "nse:last_prices"
 
 # Stream retention
 # Keep only the latest MAXLEN events (approximate)

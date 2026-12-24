@@ -16,6 +16,9 @@ class TestRedisStreamer:
         # Setup mock Redis instance
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -37,6 +40,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -71,6 +77,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -98,6 +107,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -133,6 +145,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -162,6 +177,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis.return_value = mock_redis_instance
         
         streamer = RedisStreamer()
@@ -192,6 +210,9 @@ class TestRedisStreamer:
         # Setup mock Redis
         mock_redis_instance = Mock()
         mock_redis_instance.ping.return_value = True
+        mock_redis_instance.hgetall.return_value = {}
+        # Record pipelined calls on the same mock
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
         mock_redis_instance.xtrim.return_value = 5  # 5 entries removed
         mock_redis.return_value = mock_redis_instance
         
@@ -206,3 +227,21 @@ class TestRedisStreamer:
         
         assert call_args[0][0] == "test:stream"  # stream name
         assert 'minid' in call_args[1]
+        assert call_args[1]['minid'] == f"{(1642694400 - 3600) * 1000}-0"
+
+    @patch('streamer.redis.Redis.from_url')
+    def test_last_prices_survive_a_new_streamer(self, mock_redis):
+        """A new streamer must not republish prices that were already published"""
+        mock_redis_instance = Mock()
+        mock_redis_instance.ping.return_value = True
+        mock_redis_instance.pipeline.return_value = mock_redis_instance
+        mock_redis_instance.hgetall.return_value = {b"ABSA": b"19.8"}
+        mock_redis.return_value = mock_redis_instance
+
+        RedisStreamer().publish_changes({"ABSA": (19.80, 0.05)})
+        mock_redis_instance.xadd.assert_not_called()
+
+        RedisStreamer().publish_changes({"ABSA": (20.00, 0.20)})
+        mock_redis_instance.xadd.assert_called_once()
+        assert mock_redis_instance.hset.call_args[0][1:] == ("ABSA", "20.0")
+        mock_redis_instance.execute.assert_called_once()
